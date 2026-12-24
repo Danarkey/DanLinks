@@ -1,0 +1,62 @@
+[
+  {
+    "key": "regmd",
+    "label": "M-D",
+    "file": "pastesMD.json",
+    "gid": "1931060032",
+    "count": 304,
+    "rev": "8d19b622",
+    "updated": "2026-12-24"
+  },
+  {
+    "key": "regmc",
+    "label": "M-C",
+    "file": "pastesMC.json",
+    "gid": "2001945654",
+    "featuredGid": "1195919278",
+    "count": 1034,
+    "rev": "b4ce8164",
+    "updated": "2026-12-24"
+  },
+  {
+    "key": "regmb",
+    "label": "M-B",
+    "file": "pastesMB.json",
+    "gid": "1458357160",
+    "featuredGid": "1774271567",
+    "count": 862,
+    "rev": "417b0c1f",
+    "updated": "2026-12-24"
+  },
+  {
+    "key": "regma",
+    "label": "M-A",
+    "file": "pastesMA.json",
+    "gid": "791705272",
+    "featuredGid": "417374305",
+    "count": 1104,
+    "rev": "fa2188c4",
+    "updated": "2026-12-24"
+  },
+  {
+    "key": "regi",
+    "label": "I",
+    "file": "pastesI.json",
+    "count": 1205,
+    "rev": "1"
+  },
+  {
+    "key": "regh",
+    "label": "H",
+    "file": "pastesH.json",
+    "count": 1214,
+    "rev": "1"
+  },
+  {
+    "key": "regf",
+    "label": "F",
+    "file": "pastesF.json",
+    "count": 744,
+    "rev": "1"
+  }
+]
