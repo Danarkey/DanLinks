@@ -1,0 +1,41 @@
+name: Sync teams
+
+on:
+  schedule:
+    - cron: '17 7,19 * * *' # 5:17am and 5:17pm in Cairns
+  workflow_dispatch: # adds a "Run workflow" button in the Actions tab
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: sync-teams
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Fetch teams from the VGCPastes sheet
+        run: node sync.mjs
+
+      # Runs even if one regulation failed, so the good ones still go live.
+      - name: Commit and publish
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add formats.json 'pastes*.json'
+          if git diff --cached --quiet; then
+            echo "Nothing new."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Sync teams from VGCPastes"
+          git pull --rebase
+          git push
+          # Commits made by an Action don't rebuild GitHub Pages, so ask for it.
+          gh api --method POST "repos/${{ github.repository }}/pages/builds"
