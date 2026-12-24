@@ -33,7 +33,6 @@ a { color: inherit; text-underline-offset: 3px; }
 
 .wrap { width: 100%; max-width: 1240px; margin-inline: auto; padding-inline: 20px; }
 
-/* Pokémon sprites are 96px pixel art. Shown at their real size they stay sharp. */
 img { width: 96px; height: 96px; object-fit: scale-down; }
 
 /* Header: stays put so search is always in reach */
@@ -79,7 +78,7 @@ h1 { font-size: 2.25rem; font-weight: 800; line-height: 1; letter-spacing: -.02e
 h2 { font-size: 1.25rem; font-weight: 700; }
 .usage-list { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin-top: 8px; }
 .usage-list button { padding-bottom: 6px; text-align: center; font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.usage-list img { display: block; width: 100%; height: 112px; margin-bottom: 6px; background: linear-gradient(var(--yellow), var(--yellow)) bottom / 100% var(--share) no-repeat var(--tray); }
+.usage-list img { display: block; width: 100%; height: 112px; padding: 8px; margin-bottom: 6px; background: linear-gradient(var(--yellow), var(--yellow)) bottom / 100% var(--share) no-repeat var(--tray); }
 .usage-list button:hover img { background-color: var(--tray-hover); }
 .usage-list button:focus-visible { outline-offset: -3px; }
 
@@ -91,13 +90,12 @@ h2 { font-size: 1.25rem; font-weight: 700; }
 .toggles input { width: 18px; height: 18px; margin: 0; accent-color: var(--yellow); cursor: inherit; }
 .toggles .off { color: var(--soft); text-decoration: line-through; cursor: not-allowed; }
 
-/* Teams. Big sprites may poke out of their tray, but never widen the page. */
-main { overflow-x: clip; }
+/* Teams. The padding keeps every sprite inside its own tile. */
 .team { margin-bottom: 8px; }
 .team-row { display: grid; grid-template-columns: 504px minmax(0, 1fr) auto; column-gap: 24px; align-items: center; }
 .mons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); height: 84px; background: var(--tray); }
 .mons button { display: grid; place-items: center; min-width: 0; height: 84px; }
-.mons img { margin: -6px; pointer-events: none; }
+.mons img { width: 100%; height: 84px; padding: 7px; pointer-events: none; }
 .mons button:hover { background: var(--tray-hover); }
 .mons button.on { background: var(--yellow); }
 .mons button:focus-visible { outline-offset: -3px; }
@@ -155,7 +153,7 @@ footer { padding-block: 32px 44px; color: var(--soft); }
     .toggles label { gap: 6px; }
     .mons, .empty, .panel { margin-inline: -14px; }
     .mons, .mons button { height: 70px; }
-    .mons img { width: 76px; height: 76px; }
+    .mons img { height: 70px; padding: 4px; }
     .team-row { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
     .info { padding-top: 8px; }
     .actions { justify-content: space-between; }
