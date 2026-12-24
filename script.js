@@ -9,9 +9,9 @@ const ROW_BATCH = 60;
 const MIN_DEFAULT_TEAMS = 50; // a brand new regulation becomes the default once it has this many
 
 const TOGGLES = {
-    results: { label: 'Tournament results', test: t => t.result || t.rank },
+    results: { label: 'Results', test: t => t.result || t.rank },
     code: { label: 'Replica code', test: t => t.code },
-    evs: { label: 'EVs included', test: t => t.hasEVs },
+    evs: { label: 'EVs', test: t => t.hasEVs },
 };
 
 /*************************************************
@@ -29,6 +29,9 @@ const names = new Map();    // Pokémon id -> display name
 let teams = [];             // every team in the current regulation
 let shown = [];             // teams matching the current search
 let rendered = 0;
+
+// A linked Pokémon might not appear in the loaded teams, so tidy up its id instead.
+const nameOf = id => names.get(id) || id.replace(/(^|-)[a-z]/g, c => c.toUpperCase());
 
 const $ = id => document.getElementById(id);
 
@@ -79,7 +82,7 @@ function spriteURLs(id) {
 
 function sprite(id) {
     const next = () => spriteURLs(id).find(u => !deadSprites.has(u));
-    const img = el('img', { alt: '', width: 66, height: 66, loading: 'lazy', decoding: 'async' });
+    const img = el('img', { alt: '', width: 96, height: 96, loading: 'lazy', decoding: 'async' });
     img.onerror = () => {
         deadSprites.add(img.src);
         const url = next();
@@ -145,7 +148,7 @@ async function showFormat(key) {
         $('empty').hidden = false;
         $('empty').replaceChildren(
             el('p', { textContent: "These teams didn't load. Check your connection, then try again." }),
-            el('button', { type: 'button', textContent: 'Try again', onclick: () => showFormat(key) }));
+            el('button', { type: 'button', className: 'solid', textContent: 'Try again', onclick: () => showFormat(key) }));
     }
 }
 
@@ -220,8 +223,8 @@ function renderChips() {
     const remove = () => el('span', { textContent: '✕', 'aria-hidden': 'true' });
     $('chips').replaceChildren(
         ...mons.map(id => el('button', {
-            type: 'button', className: 'chip', 'aria-label': `Remove ${names.get(id) || id}`, onclick: () => toggleMon(id),
-        }, sprite(id), el('span', { className: 'name', textContent: names.get(id) || id }), remove())),
+            type: 'button', className: 'chip', 'aria-label': `Remove ${nameOf(id)}`, onclick: () => toggleMon(id),
+        }, sprite(id), el('span', { className: 'name', textContent: nameOf(id) }), remove())),
         ...words.map(w => el('button', {
             type: 'button', className: 'chip text', 'aria-label': `Remove ${w}`,
             onclick: () => { words = words.filter(x => x !== w); update(); },
@@ -233,12 +236,14 @@ function renderChips() {
 
 function renderToggles() {
     const focused = document.activeElement?.dataset?.toggle;
-    $('toggles').replaceChildren(...Object.entries(TOGGLES).map(([key, { label, test }]) => el('button', {
-        type: 'button', textContent: label, 'aria-pressed': String(on.has(key)), 'data-toggle': key,
-        disabled: !on.has(key) && !teams.some(test),
-        title: teams.some(test) ? '' : 'Not recorded for this regulation',
-        onclick: () => { on.has(key) ? on.delete(key) : on.add(key); update(); },
-    })));
+    $('toggles').replaceChildren(...Object.entries(TOGGLES).map(([key, { label, test }]) => {
+        const recorded = teams.some(test);
+        return el('label', { className: recorded ? '' : 'off', title: recorded ? '' : 'Not recorded for this regulation' },
+            el('input', {
+                type: 'checkbox', checked: on.has(key), disabled: !recorded && !on.has(key), 'data-toggle': key,
+                onchange: () => { on.has(key) ? on.delete(key) : on.add(key); update(); },
+            }), label);
+    }));
     if (focused) $('toggles').querySelector(`[data-toggle="${focused}"]`)?.focus();
 }
 
@@ -248,10 +253,12 @@ function renderUsage() {
         .filter(([id]) => id === baseOf(id) && !taken.has(id))
         .sort((a, b) => b[1] - a[1])
         .slice(0, 12);
+    document.querySelector('.usage').hidden = !top.length;
     $('usageTitle').textContent = !top.length ? '' : mons.length ? 'Most common teammates' : 'Most used Pokémon';
     $('usage').replaceChildren(...top.map(([id, n]) => el('button', {
         type: 'button', title: `${names.get(id)}: ${n} of ${shown.length} teams`,
         'aria-label': `Add ${names.get(id)}, on ${n} of ${shown.length} teams`,
+        style: `--share: ${n / shown.length * 100}%`,
         onclick: () => toggleMon(id),
     }, sprite(id), `${Math.round(n / shown.length * 100)}%`)));
 }
@@ -266,16 +273,15 @@ function renderEmpty() {
     if (shown.length) return;
     $('empty').replaceChildren(
         el('p', { textContent: `No ${formatName()}teams match everything you've picked. Remove something from the search or start again.` }),
-        el('button', { type: 'button', textContent: 'Clear search', onclick: clearAll }),
+        el('button', { type: 'button', className: 'solid', textContent: 'Clear search', onclick: clearAll }),
         format === 'all' ? null : el('button', { type: 'button', textContent: 'Search all regulations', onclick: () => showFormat('all') }));
 }
 
 function flash(button, message) {
     const old = button.dataset.label ||= button.textContent;
     button.textContent = message;
-    button.classList.add('done');
     clearTimeout(button.timer);
-    button.timer = setTimeout(() => { button.textContent = old; button.classList.remove('done'); }, 1400);
+    button.timer = setTimeout(() => { button.textContent = old; }, 1400);
 }
 
 async function copy(button, text) {
@@ -283,7 +289,7 @@ async function copy(button, text) {
         await navigator.clipboard.writeText(text);
         flash(button, 'Copied');
     } catch {
-        flash(button, "Couldn't copy");
+        flash(button, 'Failed');
     }
 }
 
@@ -311,9 +317,9 @@ function teamRow(t) {
                 t.hasEVs ? null : el('span', { textContent: 'No EVs' }))),
         el('div', { className: 'actions' },
             t.code ? el('button', {
-                type: 'button', className: 'code', textContent: t.code, title: 'Copy replica code',
-                'aria-label': `Copy replica code ${t.code}`, onclick: e => copy(e.currentTarget, t.code),
-            }) : null,
+                type: 'button', className: 'code', title: 'Copy replica code',
+                'aria-label': `Copy replica code ${t.code}`, onclick: e => copy(e.currentTarget.lastChild, t.code),
+            }, t.code, el('small', { textContent: 'Copy' })) : null,
             view)));
     return row;
 }
@@ -337,7 +343,7 @@ async function togglePanel(row, view, t) {
         panel.replaceChildren(
             el('div', { className: 'sets' }, ...text.split(/\n{2,}/).map(set => el('pre', { textContent: set }))),
             el('div', { className: 'panel-actions' },
-                el('button', { type: 'button', textContent: 'Copy for Showdown', onclick: e => copy(e.currentTarget, text) }),
+                el('button', { type: 'button', className: 'solid', textContent: 'Copy for Showdown', onclick: e => copy(e.currentTarget, text) }),
                 link));
     } catch {
         panel.replaceChildren(
