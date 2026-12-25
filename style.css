@@ -55,11 +55,22 @@ h1 { font-size: 2.25rem; font-weight: 800; line-height: 1; letter-spacing: -.02e
 .chips { display: contents; }
 .search input { flex: 1 1 140px; min-width: 0; height: 44px; padding: 0 8px; background: none; border: 0; outline: 0; font-size: 1.25rem; }
 .search input::placeholder { color: var(--soft); opacity: 1; }
-.chip { display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 12px 0 4px; background: var(--yellow); color: var(--ink); font-weight: 600; }
-.chip img { width: 44px; height: 44px; }
-.chip.text { padding-left: 12px; }
-.chip:hover span:last-child { font-weight: 800; }
-.chip span[aria-hidden] { margin-left: 4px; }
+.chip { display: inline-flex; align-items: center; height: 44px; padding-left: 4px; background: var(--yellow); color: var(--ink); font-weight: 600; }
+.chip.text { gap: 8px; padding: 0 12px; }
+.chip > img { width: 44px; height: 44px; margin-right: 4px; }
+.chip > button { align-self: stretch; min-width: 36px; }
+.chip > button:hover, .chip.text:hover { background: #ffe97f; }
+.chip :focus-visible, .chip:focus-visible { outline-color: var(--ink); outline-offset: -3px; }
+
+/* The real menu sits invisibly over the text, so phones get their own picker */
+.pick { position: relative; display: inline-flex; align-items: center; gap: 2px; align-self: stretch; margin-left: 10px; font-weight: 400; }
+.pick:not(.only)::after { content: ""; margin: 2px 4px 0 6px; border: 5px solid transparent; border-top-color: currentColor; border-bottom: 0; }
+.pick.set { font-weight: 600; }
+.pick.only { margin-left: 4px; }
+.pick select { position: absolute; inset: 0; width: 100%; opacity: 0; font: inherit; cursor: pointer; }
+.pick select option { background: var(--field); color: var(--text); }
+.pick:hover .name { text-decoration: underline; text-underline-offset: 3px; }
+.pick:has(select:focus-visible) { outline: 3px solid var(--ink); outline-offset: -3px; }
 .clear { min-height: 44px; padding: 0 10px; text-decoration: underline; text-underline-offset: 3px; }
 
 .suggestions {
@@ -69,7 +80,9 @@ h1 { font-size: 2.25rem; font-weight: 800; line-height: 1; letter-spacing: -.02e
 .suggestions li { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 16px 0 8px; font-size: 1.125rem; font-weight: 600; cursor: pointer; }
 .suggestions li[aria-selected="true"] { background: var(--tray); }
 .suggestions li[aria-selected="true"] small { color: var(--text); }
-.suggestions img { width: 50px; height: 50px; }
+.pair { position: relative; flex: none; display: grid; place-items: center; width: 50px; height: 50px; }
+.pair img { width: 50px; height: 50px; }
+.pair img + .item { position: absolute; right: 0; bottom: 0; }
 .suggestions small { font-size: 1rem; font-weight: 400; color: var(--soft); }
 .suggestions .n { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
 
@@ -94,11 +107,21 @@ h2 { font-size: 1.25rem; font-weight: 700; }
 .team { margin-bottom: 8px; }
 .team-row { display: grid; grid-template-columns: 504px minmax(0, 1fr) auto; column-gap: 24px; align-items: center; }
 .mons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); height: 84px; background: var(--tray); }
-.mons button { display: grid; place-items: center; min-width: 0; height: 84px; }
+.mon { position: relative; min-width: 0; }
+.mon.on { background: var(--yellow); }
+.mon > button:first-child { display: block; width: 100%; height: 84px; }
+.mon > button:first-child:hover { background: var(--tray-hover); }
+.mon.on > button:first-child:hover { background: #ffe97f; }
+.mon button:focus-visible { outline-offset: -3px; }
 .mons img { width: 100%; height: 84px; padding: 7px; pointer-events: none; }
-.mons button:hover { background: var(--tray-hover); }
-.mons button.on { background: var(--yellow); }
-.mons button:focus-visible { outline-offset: -3px; }
+
+/* Held item, tucked in the corner. Clicking it searches for that pairing. */
+.held { position: absolute; right: 0; bottom: 0; padding: 4px 2px 2px 4px; }
+.held:hover { background: var(--page); }
+.item {
+    display: block; flex: none; width: 24px; height: 24px; pointer-events: none;
+    background: url("https://play.pokemonshowdown.com/sprites/itemicons-sheet.png") calc(var(--col) * -24px) calc(var(--row) * -24px) no-repeat;
+}
 .info { min-width: 0; }
 .info h3 { font-size: 1.25rem; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
 .info p { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 2px; color: var(--soft); }
@@ -142,8 +165,11 @@ footer { padding-block: 32px 44px; color: var(--soft); }
     .formats { justify-content: flex-start; margin-inline: -14px; padding-inline: 14px; }
     .formats button { padding: 0 10px; }
     .search input { flex-basis: 96px; font-size: 1.125rem; }
-    .chip:not(.text) { gap: 0; padding: 0 8px 0 2px; }
+    .chip:not(.text) { padding-left: 2px; }
+    .chip > img { margin-right: 0; }
     .chip .name { display: none; }
+    .pick { margin-left: 0; }
+    .pick:not(.only)::after { margin: 2px 6px 0; }
     .usage { padding-top: 16px; }
     .usage-list { grid-template-columns: repeat(12, 72px); margin-inline: -14px; }
     .usage-list img { height: 84px; }
@@ -152,7 +178,8 @@ footer { padding-block: 32px 44px; color: var(--soft); }
     .toggles { flex: 1 0 100%; gap: 0 20px; }
     .toggles label { gap: 6px; }
     .mons, .empty, .panel { margin-inline: -14px; }
-    .mons, .mons button { height: 70px; }
+    .mons, .mon > button:first-child { height: 70px; }
+    .held { padding: 2px 0 0 2px; }
     .mons img { height: 70px; padding: 4px; }
     .team-row { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
     .info { padding-top: 8px; }

@@ -74,8 +74,8 @@ function toTeams({ rows, col, header }, resultIds) {
     const itemCols = [1, 2, 3, 4, 5, 6].map(n => header.indexOf(String(n)) + 2);
 
     const text = v => {
-        const s = (v || '').replace(/\s+/g, ' ').trim();
-        return s === '-' || s === 'None' ? '' : s;
+        const s = (v || '').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+        return /^(-|None|No Item|No Item Info)$/.test(s) ? '' : s;
     };
     const teams = new Map();
     let unreadable = 0;
@@ -124,6 +124,17 @@ async function findTabs() {
     return tabs;
 }
 
+const iconId = name => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// Showdown keeps every item icon in one image. This finds each item's place in it.
+async function fetchIconNumbers() {
+    const source = await (await get('https://play.pokemonshowdown.com/data/items.js')).text();
+    const numbers = {};
+    for (const [, name, n] of source.matchAll(/\bname:"([^"]+)"(?:(?!\bname:").)*?\bspritenum:(\d+)/gs)) numbers[iconId(name)] = Number(n);
+    if (Object.keys(numbers).length < 200) throw new Error('item list looks incomplete');
+    return numbers;
+}
+
 const manifest = readJSON(MANIFEST, []);
 const errors = [];
 
@@ -134,6 +145,13 @@ try {
 } catch (err) {
     errors.push(`Tab list: ${err.message}. Using the saved tab ids instead.`);
     for (const f of manifest) if (f.gid) tabs[f.label] = { gid: f.gid, featuredGid: f.featuredGid };
+}
+
+let iconNumbers;
+try {
+    iconNumbers = await fetchIconNumbers();
+} catch (err) {
+    errors.push(`Item icons: ${err.message}. Kept the existing icons.`);
 }
 
 for (const [label, { gid, featuredGid }] of Object.entries(tabs)) {
@@ -154,6 +172,12 @@ for (const [label, { gid, featuredGid }] of Object.entries(tabs)) {
         const rev = createHash('sha1').update(json).digest('hex').slice(0, 8);
         let entry = manifest.find(f => f.label === label);
         if (!entry) manifest.push(entry = { key: `reg${short.toLowerCase()}`, label, file });
+        if (iconNumbers) {
+            const items = [...new Set(teams.flatMap(t => t.items))].filter(Boolean).sort();
+            const known = items.map(i => [i, iconNumbers[iconId(i)]]).filter(([, n]) => n);
+            entry.icons = Object.fromEntries(known);
+            if (known.length < items.length) console.log(`${label}: no icon for ${items.filter(i => !entry.icons[i]).join(', ')}`);
+        }
         const changed = entry.rev !== rev;
         Object.assign(entry, { gid, featuredGid, count: teams.length, rev });
         if (changed) {

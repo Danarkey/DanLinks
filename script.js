@@ -20,18 +20,27 @@ const TOGGLES = {
 
 let formats = [];
 let format = '';            // a format key, or "all"
-let mons = [];              // selected Pokémon ids
+let mons = [];              // Pokémon and item filters: "primarina", "primarina@lifeorb" or "@lifeorb"
 let words = [];             // player or event searches
 const on = new Set();       // active toggles
 
 const cache = new Map();    // format key -> promise of teams
 const names = new Map();    // Pokémon id -> display name
+const itemNames = new Map(); // item id -> display name
 let teams = [];             // every team in the current regulation
 let shown = [];             // teams matching the current search
 let rendered = 0;
 
 // A linked Pokémon might not appear in the loaded teams, so tidy up its id instead.
 const nameOf = id => names.get(id) || id.replace(/(^|-)[a-z]/g, c => c.toUpperCase());
+
+// A filter is a Pokémon, a Pokémon with an item, or an item held by anyone.
+const monOf = filter => filter.split('@')[0];
+const itemOf = filter => filter.split('@')[1] || '';
+const itemName = id => itemNames.get(id) || id;
+const labelOf = filter => !itemOf(filter) ? nameOf(filter)
+    : `${monOf(filter) ? nameOf(monOf(filter)) : 'Any Pokémon'} with ${itemName(itemOf(filter))}`;
+const toItemId = item => item.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const $ = id => document.getElementById(id);
 
@@ -80,6 +89,13 @@ function spriteURLs(id) {
     ];
 }
 
+// Item icons share one image, 16 to a row, 24px each. formats.json says which is which.
+function itemIcon(item) {
+    const n = item && formats.find(f => f.icons?.[item])?.icons[item];
+    if (!n) return null;
+    return el('span', { className: 'item', style: `--col: ${n % 16}; --row: ${Math.floor(n / 16)}`, 'aria-hidden': 'true' });
+}
+
 function sprite(id) {
     const next = () => spriteURLs(id).find(u => !deadSprites.has(u));
     const img = el('img', { alt: '', width: 96, height: 96, loading: 'lazy', decoding: 'async' });
@@ -108,9 +124,11 @@ function prepare(raw) {
             const base = baseOf(id);
             if (!names.has(base)) names.set(base, species[i].replace(/-Mega(-[XYZ])?$/i, ''));
         });
+        const held = ids.map((_, i) => toItemId(t.items?.[i] || ''));
+        const match = new Set([...ids, ...ids.map(baseOf)]);
+        held.forEach((item, i) => { if (item) match.add(`@${item}`).add(`${baseOf(ids[i])}@${item}`); });
         return {
-            ...t, species, ids,
-            match: new Set([...ids, ...ids.map(baseOf)]),
+            ...t, species, ids, held, match,
             text: [t.author, t.owner, t.description, t.event, t.rank, t.code].filter(Boolean).join(' ').toLowerCase(),
         };
     });
@@ -156,8 +174,8 @@ async function showFormat(key) {
  * SEARCH
  *************************************************/
 
-function matches(t) {
-    return mons.every(m => t.match.has(m))
+function matches(t, filters = mons) {
+    return filters.every(m => t.match.has(m))
         && words.every(w => t.text.includes(w.toLowerCase()))
         && [...on].every(k => TOGGLES[k].test(t));
 }
@@ -169,7 +187,7 @@ function tally(list) {
 }
 
 function update() {
-    shown = teams.filter(matches);
+    shown = teams.filter(t => matches(t));
     rendered = 0;
     $('teams').replaceChildren();
     renderChips();
@@ -186,7 +204,12 @@ function update() {
 
 function toggleMon(id) {
     if (mons.includes(id)) mons = mons.filter(m => m !== id);
-    else if (mons.length < MAX_POKEMON) mons = [...mons, id];
+    else {
+        // One filter per Pokémon, so adding "Primarina with Life Orb" replaces "Primarina".
+        const same = mons.findIndex(m => monOf(id) && baseOf(monOf(m)) === baseOf(monOf(id)));
+        if (same >= 0) mons = mons.with(same, id);
+        else if (mons.length < MAX_POKEMON) mons = [...mons, id];
+    }
     update();
 }
 
@@ -219,18 +242,44 @@ function renderFormats() {
         : '';
 }
 
+// Lists the items this Pokémon holds in teams that match the rest of the search.
+function itemPicker(filter) {
+    const base = baseOf(monOf(filter));
+    if (!base || base !== monOf(filter)) return null; // a Mega always holds its own stone
+    const others = mons.filter(m => m !== filter);
+    const counts = new Map();
+    for (const t of teams) {
+        if (!matches(t, others)) continue;
+        t.ids.forEach((id, i) => { if (baseOf(id) === base && t.held[i]) counts.set(t.held[i], (counts.get(t.held[i]) || 0) + 1); });
+    }
+    const current = itemOf(filter);
+    if (current && !counts.has(current)) counts.set(current, 0);
+    if (!counts.size) return null;
+    const select = el('select', {
+        'aria-label': `Item held by ${nameOf(base)}`,
+        onchange: e => { mons = mons.map(m => m === filter ? base + (e.target.value && `@${e.target.value}`) : m); update(); },
+    }, el('option', { value: '', textContent: 'Any item' }),
+    ...[...counts].sort((x, y) => y[1] - x[1]).map(([id, n]) => el('option', { value: id, textContent: `${itemName(id)} (${n})` })));
+    select.value = current;
+    return el('span', { className: current ? 'pick set' : 'pick' },
+        current ? itemIcon(itemName(current)) : null,
+        el('span', { className: 'name', textContent: current ? itemName(current) : 'Any item' }), select);
+}
+
 function renderChips() {
     const remove = () => el('span', { textContent: '✕', 'aria-hidden': 'true' });
     $('chips').replaceChildren(
-        ...mons.map(id => el('button', {
-            type: 'button', className: 'chip', 'aria-label': `Remove ${nameOf(id)}`, onclick: () => toggleMon(id),
-        }, sprite(id), el('span', { className: 'name', textContent: nameOf(id) }), remove())),
+        ...mons.map(m => el('div', { className: 'chip' },
+            monOf(m) ? sprite(monOf(m)) : null,
+            monOf(m) ? el('span', { className: 'name', textContent: nameOf(monOf(m)) }) : null,
+            monOf(m) ? itemPicker(m) : el('span', { className: 'pick set only' }, itemIcon(itemName(itemOf(m))), itemName(itemOf(m))),
+            el('button', { type: 'button', 'aria-label': `Remove ${labelOf(m)}`, onclick: () => toggleMon(m) }, remove()))),
         ...words.map(w => el('button', {
             type: 'button', className: 'chip text', 'aria-label': `Remove ${w}`,
             onclick: () => { words = words.filter(x => x !== w); update(); },
         }, `“${w}”`, remove())));
     const any = mons.length || words.length;
-    $('query').placeholder = any ? 'Add another' : 'Search a Pokémon, player or event';
+    $('query').placeholder = any ? 'Add another' : 'Search Pokémon, items, players or events';
     $('clear').hidden = !any;
 }
 
@@ -248,13 +297,13 @@ function renderToggles() {
 }
 
 function renderUsage() {
-    const taken = new Set(mons.map(baseOf));
+    const taken = new Set(mons.map(m => baseOf(monOf(m))));
     const top = [...tally(shown)]
-        .filter(([id]) => id === baseOf(id) && !taken.has(id))
+        .filter(([id]) => !id.includes('@') && id === baseOf(id) && !taken.has(id))
         .sort((a, b) => b[1] - a[1])
         .slice(0, 12);
     document.querySelector('.usage').hidden = !top.length;
-    $('usageTitle').textContent = !top.length ? '' : mons.length ? 'Most common teammates' : 'Most used Pokémon';
+    $('usageTitle').textContent = !top.length ? '' : mons.some(monOf) ? 'Most common teammates' : 'Most used Pokémon';
     $('usage').replaceChildren(...top.map(([id, n]) => el('button', {
         type: 'button', title: `${names.get(id)}: ${n} of ${shown.length} teams`,
         'aria-label': `Add ${names.get(id)}, on ${n} of ${shown.length} teams`,
@@ -272,7 +321,11 @@ function renderEmpty() {
     $('empty').hidden = shown.length > 0;
     if (shown.length) return;
     $('empty').replaceChildren(
-        el('p', { textContent: `No ${formatName()}teams match everything you've picked. Remove something from the search or start again.` }),
+        el('p', {
+            textContent: mons.some(itemOf) && !teams.some(t => t.items)
+                ? `Held items aren't recorded for ${formatName().trim()}. Remove the item to see teams.`
+                : `No ${formatName()}teams match everything you've picked. Remove something from the search or start again.`,
+        }),
         el('button', { type: 'button', className: 'solid', textContent: 'Clear search', onclick: clearAll }),
         format === 'all' ? null : el('button', { type: 'button', textContent: 'Search all regulations', onclick: () => showFormat('all') }));
 }
@@ -300,14 +353,23 @@ function teamRow(t) {
 
     row.append(el('div', { className: 'team-row' },
         el('div', { className: 'mons' }, ...t.ids.map((id, i) => {
-            const active = mons.includes(id) || mons.includes(baseOf(id));
             const item = t.items?.[i];
+            const base = baseOf(id);
+            const holding = `${base}@${t.held[i]}`;
+            const picked = mons.find(m => m === id || m === base || m === holding);
             const label = t.species[i] + (item ? ` with ${item}` : '');
-            return el('button', {
-                type: 'button', className: active ? 'on' : '', title: label,
-                'aria-label': `${label}. ${active ? 'Remove from' : 'Add to'} search`,
-                onclick: () => toggleMon(active && !mons.includes(id) ? baseOf(id) : id),
-            }, sprite(id));
+            const icon = itemIcon(item);
+            const withItem = `${nameOf(base)} with ${item}`;
+            return el('div', { className: picked || mons.includes(`@${t.held[i]}`) ? 'mon on' : 'mon' },
+                el('button', {
+                    type: 'button', title: label, 'aria-label': `${label}. ${picked ? 'Remove from' : 'Add to'} search`,
+                    onclick: () => toggleMon(picked || id),
+                }, sprite(id)),
+                icon && el('button', {
+                    type: 'button', className: 'held', title: `Find ${withItem}`,
+                    'aria-label': mons.includes(holding) ? `Remove ${withItem} from search` : `Find ${withItem}`,
+                    onclick: () => toggleMon(holding),
+                }, icon));
         })),
         el('div', { className: 'info' },
             el('h3', { textContent: t.description || 'Untitled team' }),
@@ -369,13 +431,26 @@ function buildOptions(raw) {
     const q = raw.trim().toLowerCase();
     if (!q) return [];
     const flat = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const parts = q.split(/[\s-]+/).map(flat).filter(Boolean);
-    const list = parts.length && mons.length < MAX_POKEMON ? [...tally(shown)]
-        .filter(([id]) => !mons.includes(id) && parts.every(p => flat(names.get(id)).includes(p)))
-        .sort((a, b) => flat(names.get(b[0])).startsWith(parts[0]) - flat(names.get(a[0])).startsWith(parts[0])
-            || b[1] - a[1] || a[0].length - b[0].length)
-        .slice(0, 12)
-        .map(([id, n]) => ({ id, n })) : [];
+    const parts = q.split(/[\s@-]+/).filter(p => !['with', 'holding'].includes(p)).map(flat).filter(Boolean);
+    const list = [];
+    if (parts.length && mons.length < MAX_POKEMON) {
+        const counts = [...tally(shown)].filter(([id]) => !mons.includes(id));
+        const starts = name => flat(name).startsWith(parts[0]);
+        const find = (test, name) => counts
+            .filter(([id]) => test(id))
+            .sort((a, b) => starts(name(b[0])) - starts(name(a[0])) || b[1] - a[1] || a[0].length - b[0].length)
+            .map(([id, n]) => ({ id, n }));
+        const inName = (p, id) => flat(nameOf(id)).includes(p);
+        const inItem = (p, id) => flat(itemName(itemOf(id))).includes(p);
+        list.push(
+            ...find(id => !itemOf(id) && parts.every(p => inName(p, id)), nameOf).slice(0, 7),
+            ...find(id => !monOf(id) && parts.every(p => inItem(p, id)), id => itemName(itemOf(id))).slice(0, 4));
+        // Pokémon and item together, such as "primarina life orb"
+        if (parts.join('').length > 2) {
+            list.push(...find(id => monOf(id) && itemOf(id)
+                && parts.every(p => inName(p, monOf(id)) || inItem(p, id)), id => nameOf(monOf(id))).slice(0, list.length ? 5 : 10));
+        }
+    }
     const n = shown.filter(t => t.text.includes(q)).length;
     if (n || !list.length) list.push({ word: raw.trim(), n });
     return list;
@@ -390,8 +465,8 @@ function renderSuggestions() {
     const megaBases = new Set(shown.flatMap(t => t.ids.filter(id => id !== baseOf(id)).map(baseOf)));
     box.replaceChildren(...options.map((o, i) => {
         const li = el('li', { id: `option-${i}`, role: 'option', onmousedown: e => { e.preventDefault(); choose(i); }, onmousemove: () => active !== i && highlight(i) },
-            o.id ? sprite(o.id) : null,
-            el('span', { textContent: o.id ? names.get(o.id) : `Player or event: “${o.word}”` }),
+            o.id ? el('span', { className: 'pair' }, monOf(o.id) ? sprite(monOf(o.id)) : null, itemOf(o.id) ? itemIcon(itemName(itemOf(o.id))) : null) : null,
+            el('span', { textContent: o.id ? labelOf(o.id) : `Player or event: “${o.word}”` }),
             o.id && megaBases.has(o.id) ? el('small', { textContent: 'including Mega' }) : null,
             el('span', { className: 'n', textContent: `${o.n} team${o.n === 1 ? '' : 's'}` }));
         return li;
@@ -461,7 +536,10 @@ function readURL() {
     const wanted = p.get('format');
     const fallback = formats.find(f => f.count >= MIN_DEFAULT_TEAMS) || formats[0];
     format = wanted === 'all' || formats.some(f => f.key === wanted) ? wanted : fallback.key;
-    mons = [...new Set((p.get('pokemon') || '').split(',').map(toId).filter(Boolean))].slice(0, MAX_POKEMON);
+    mons = [...new Set((p.get('pokemon') || '').split(',').map(f => {
+        const [mon, item] = f.split('@');
+        return toId(mon) + (item ? `@${toItemId(item)}` : '');
+    }).filter(Boolean))].slice(0, MAX_POKEMON);
     words = p.getAll('q').filter(Boolean);
     (p.get('only') || '').split(',').filter(k => TOGGLES[k]).forEach(k => on.add(k));
 }
@@ -471,7 +549,7 @@ function writeURL() {
     if (mons.length) p.set('pokemon', mons.join(','));
     words.forEach(w => p.append('q', w));
     if (on.size) p.set('only', [...on].join(','));
-    history.replaceState(null, '', `?${p.toString().replace(/%2C/g, ',')}`);
+    history.replaceState(null, '', `?${p.toString().replace(/%2C/g, ',').replace(/%40/g, '@')}`);
 }
 
 /*************************************************
@@ -486,6 +564,7 @@ function writeURL() {
         $('empty').textContent = "The team list didn't load. Refresh the page to try again.";
         return;
     }
+    for (const f of formats) for (const item of Object.keys(f.icons || {})) itemNames.set(toItemId(item), item);
     readURL();
     renderChips();
     initSearch();
